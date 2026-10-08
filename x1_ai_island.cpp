@@ -313,7 +313,7 @@ struct ExpandedDisplay {
 } g_expandedDisplay;
 constexpr const wchar_t* EXPANDED_LABELS[]={
     L"GPU Load",L"Temp",L"Power",
-    L"VRAM",L"VRAM-Use",L"Perf. State",
+    L"VRAM",L"VRAM Usage",L"Perf. State",
     L"Fan Mode",L"Fan 1 (rpm)",L"Fan 2"
 };
 
@@ -360,7 +360,6 @@ struct HotkeyOption {
 
 const HotkeyOption HOTKEYS[] = {
     {MOD_CONTROL, 'D', L"Ctrl+D"},
-    {MOD_CONTROL|MOD_SHIFT, 'D', L"Ctrl+Shift+D"},
     {MOD_ALT, 'D', L"Alt+D"},
     {MOD_CONTROL|MOD_ALT, 'D', L"Ctrl+Alt+D"}
 };
@@ -764,7 +763,7 @@ bool refreshDisplayCache() {
         : L"N/A";
     values[4]=g_stats.memoryOk ? formatText(L"%u%%",decision.vram) : L"N/A";
     values[5]=g_stats.pstateOk ? formatText(L"P%u",g_stats.pstate) : L"N/A";
-    values[6]=g_fans.ok ? fanModeName(g_fans.mode) : L"Unavailable";
+    values[6]=g_fans.ok ? fanModeName(g_fans.mode) : L"N/A";
     values[7]=g_fans.ok ? formatText(L"%lu",g_fans.fan1) : L"N/A";
     values[8]=g_fans.ok ? formatText(L"%lu",g_fans.fan2) : L"N/A";
     bool expandedChanged=next.values!=g_expandedDisplay.values;
