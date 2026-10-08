@@ -13,8 +13,8 @@ instead of hard-coding a specific GeForce or RTX model.
 Double-click the Island to open a fixed six-column, three-row dashboard.
 Each row contains three label/value pairs; labels are left-aligned and stay in place
 when values change. Both expanded and compact views are 520 pixels wide.
-Expanded VRAM shows only used memory (for example `9.3GB`); `VRAM-Use` shows
-its percentage. `Temp` and `VRAM-Use` keep labels readable at this width.
+Expanded VRAM shows only used memory (for example `9.3GB`); `Usage` shows
+its percentage. `Temp` and `Usage` keep labels readable at this width.
 Unavailable readings keep their cells and show `N/A` (or `Unavailable` for fan mode).
 The screenshot below shows the previous layout.
 

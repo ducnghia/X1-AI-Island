@@ -313,7 +313,7 @@ struct ExpandedDisplay {
 } g_expandedDisplay;
 constexpr const wchar_t* EXPANDED_LABELS[]={
     L"GPU Load",L"Temp",L"Power",
-    L"VRAM",L"VRAM Usage",L"Perf. State",
+    L"VRAM",L"Usage",L"Perf. State",
     L"Fan Mode",L"Fan 1 (rpm)",L"Fan 2"
 };
 
