@@ -780,14 +780,15 @@ void requestFanMode(HWND hwnd,DWORD mode) {
 void showFanModeMenu(HWND hwnd) {
     cancelHover(hwnd);
     HMENU menu=CreatePopupMenu();
-    AppendMenuW(menu,MF_STRING,200,L"BIOS Auto (default)");
-    AppendMenuW(menu,MF_STRING,201,L"Cool");
-    AppendMenuW(menu,MF_STRING,202,L"Aggressive");
+    AppendMenuW(menu,MF_STRING,200,L"&BIOS Auto (default)");
+    AppendMenuW(menu,MF_STRING,201,L"&Cool");
+    AppendMenuW(menu,MF_STRING,202,L"&Aggressive");
     CheckMenuRadioItem(menu,200,202,200+(std::min)(g_fans.mode,DWORD{2}),MF_BYCOMMAND);
 
     RECT r{}; GetWindowRect(hwnd,&r);
     POINT p{r.left+(r.right-r.left)/2,r.bottom};
     SetForegroundWindow(hwnd);
+    SendMessageW(hwnd,WM_CHANGEUISTATE,MAKEWPARAM(UIS_CLEAR,UISF_HIDEACCEL),0);
     g_contextOpen=true;
     int cmd=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,p.x,p.y,0,hwnd,nullptr);
     g_contextOpen=false;
@@ -1000,14 +1001,14 @@ LRESULT CALLBACK WndProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         HMENU m=CreatePopupMenu();
         HMENU fanModes=CreatePopupMenu();
         HMENU shortcuts=CreatePopupMenu();
-        AppendMenuW(m,MF_STRING,1,L"Expand / Collapse");
-        AppendMenuW(m,MF_STRING,4,L"Reset to top center");
-        AppendMenuW(m,MF_STRING|(g_autoHideOnHover?MF_CHECKED:0),6,L"Auto-hide on hover");
-        AppendMenuW(fanModes,MF_STRING,200,L"BIOS Auto (default)");
-        AppendMenuW(fanModes,MF_STRING,201,L"Cool");
-        AppendMenuW(fanModes,MF_STRING,202,L"Aggressive");
+        AppendMenuW(m,MF_STRING,1,L"&Expand / Collapse");
+        AppendMenuW(m,MF_STRING,4,L"&Reset to top center");
+        AppendMenuW(m,MF_STRING|(g_autoHideOnHover?MF_CHECKED:0),6,L"&Auto-hide on hover");
+        AppendMenuW(fanModes,MF_STRING,200,L"&BIOS Auto (default)");
+        AppendMenuW(fanModes,MF_STRING,201,L"&Cool");
+        AppendMenuW(fanModes,MF_STRING,202,L"&Aggressive");
         CheckMenuRadioItem(fanModes,200,202,200+(std::min)(g_fans.mode,DWORD{2}),MF_BYCOMMAND);
-        std::wstring fanLabel=L"Fan Control";
+        std::wstring fanLabel=L"&Fan Control";
         if(g_fans.ok) {
             fanLabel+=L" - ";
             fanLabel+=fanModeName(g_fans.mode);
@@ -1015,7 +1016,7 @@ LRESULT CALLBACK WndProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         fanLabel+=L"\tCtrl+Shift+F";
         AppendMenuW(m,MF_POPUP|(g_fans.ok?0:MF_GRAYED),
                     reinterpret_cast<UINT_PTR>(fanModes),fanLabel.c_str());
-        std::wstring hideLabel=L"Hide Island\t";
+        std::wstring hideLabel=L"&Hide Island\t";
         hideLabel+=HOTKEYS[g_hotkeyChoice].label;
         AppendMenuW(m,MF_STRING,3,hideLabel.c_str());
         AppendMenuW(m,MF_SEPARATOR,0,nullptr);
@@ -1023,10 +1024,10 @@ LRESULT CALLBACK WndProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
             UINT flags=MF_STRING|(i==g_hotkeyChoice?MF_CHECKED:0);
             AppendMenuW(shortcuts,flags,100+i,HOTKEYS[i].label);
         }
-        AppendMenuW(m,MF_POPUP,reinterpret_cast<UINT_PTR>(shortcuts),L"Hide / show shortcut");
+        AppendMenuW(m,MF_POPUP,reinterpret_cast<UINT_PTR>(shortcuts),L"Hide / show &shortcut");
         AppendMenuW(m,MF_SEPARATOR,0,nullptr);
-        AppendMenuW(m,MF_STRING,5,L"About X1 AI Island");
-        AppendMenuW(m,MF_STRING,2,L"Exit");
+        AppendMenuW(m,MF_STRING,5,L"A&bout X1 AI Island");
+        AppendMenuW(m,MF_STRING,2,L"E&xit");
         POINT p{};
         if(lp==1) {
             RECT r{}; GetWindowRect(hwnd,&r);
@@ -1035,6 +1036,7 @@ LRESULT CALLBACK WndProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
             GetCursorPos(&p);
         }
         SetForegroundWindow(hwnd);
+        SendMessageW(hwnd,WM_CHANGEUISTATE,MAKEWPARAM(UIS_CLEAR,UISF_HIDEACCEL),0);
         g_contextOpen=true;
         int cmd=TrackPopupMenu(m,TPM_RETURNCMD|TPM_RIGHTBUTTON,p.x,p.y,0,hwnd,nullptr);
         g_contextOpen=false;

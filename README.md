@@ -30,6 +30,12 @@ Right-click the Island to access display controls, Reset to top center,
 Auto-hide on hover, the global hide/show shortcut, Fan Control, About
 information and Exit.
 
+While the menu is open, press an underlined letter: `E` to expand/collapse,
+`R` to reset position, `A` to toggle auto-hide, `F` to open Fan Control,
+`H` to hide the Island, `S` to open shortcut choices, `B` for About, or `X` to exit.
+In either Fan Control menu, press `B` for BIOS Auto, `C` for Cool, or `A` for
+Aggressive. These menu access keys do not change the global shortcuts.
+
 ![Context menu](docs/screenshots/x1-ai-island-context-menu.png)
 
 ### Fan Control
