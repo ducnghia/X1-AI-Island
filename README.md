@@ -1,4 +1,4 @@
-# X1 AI Island v1.1.3
+# X1 AI Island v1.1.4
 
 A tiny native Windows overlay for Lenovo ThinkPad AI workstations with an
 NVIDIA dGPU. The Island detects and displays the NVIDIA model reported by NVML
@@ -15,7 +15,7 @@ Each row contains three label/value pairs; labels are left-aligned and stay in p
 when values change. Both expanded and compact views are 520 pixels wide.
 Expanded VRAM shows only used memory (for example `9.3GB`); `Usage` shows
 its percentage. `Temp` and `Usage` keep labels readable at this width.
-Unavailable readings keep their cells and show `N/A` (or `Unavailable` for fan mode).
+Unavailable readings keep their cells and show `N/A`, including fan mode.
 The screenshot below shows the previous layout.
 
 Rendering uses a reusable double buffer with direct-paint fallback if GDI allocation
@@ -45,7 +45,7 @@ Cool or Aggressive with the keyboard.
 
 ![Fan Control menu](docs/screenshots/x1-ai-island-fan-control.png)
 
-## What v1.1.3 shows
+## What v1.1.4 shows
 
 - NVIDIA GPU utilization
 - Dedicated VRAM used / total
@@ -161,6 +161,10 @@ Recommended:
 Run `nvidia-smi` beside the Island and compare GPU utilization, VRAM, temperature, and power.
 
 ## Version
+
+Version **1.1.4** keeps menu mnemonic underlines visible for both right-click
+and Ctrl+Alt+I invocation, including Fan Control menus. This is an application-local
+UI-state policy; Windows keyboard-cue settings are not changed.
 
 Version **1.1.3** adds safe NVML self-healing recovery after driver crashes,
 restarts, or GPU power-state disconnects without requiring an application restart.

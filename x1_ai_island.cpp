@@ -14,7 +14,7 @@
 #pragma comment(lib, "gdi32.lib")
 #pragma comment(lib, "advapi32.lib")
 
-// X1 AI Island v1.1.3
+// X1 AI Island v1.1.4
 // Native Win32 overlay. NVIDIA telemetry is queried by dynamically loading
 // nvml.dll from the installed NVIDIA driver: no CUDA SDK/NVML headers needed.
 // UI rendering remains ordinary Win32/GDI and does not intentionally create
@@ -788,7 +788,7 @@ void showFanModeMenu(HWND hwnd) {
     RECT r{}; GetWindowRect(hwnd,&r);
     POINT p{r.left+(r.right-r.left)/2,r.bottom};
     SetForegroundWindow(hwnd);
-    SendMessageW(hwnd,WM_CHANGEUISTATE,MAKEWPARAM(UIS_CLEAR,UISF_HIDEACCEL),0);
+    SendMessageW(hwnd,WM_UPDATEUISTATE,MAKEWPARAM(UIS_CLEAR,UISF_HIDEACCEL),0);
     g_contextOpen=true;
     int cmd=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_RIGHTBUTTON,p.x,p.y,0,hwnd,nullptr);
     g_contextOpen=false;
@@ -904,6 +904,16 @@ void paint(HWND hwnd) {
 
 LRESULT CALLBACK WndProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
     switch(msg) {
+    case WM_UPDATEUISTATE: {
+        LRESULT result=DefWindowProcW(hwnd,msg,wp,lp);
+        // Mouse input can reinitialize cues after a WM_CHANGEUISTATE request.
+        // Keep accelerator cues visible for this window, without changing focus cues.
+        DefWindowProcW(hwnd,WM_UPDATEUISTATE,MAKEWPARAM(UIS_CLEAR,UISF_HIDEACCEL),0);
+        return result;
+    }
+    case WM_ENTERMENULOOP:
+        SendMessageW(hwnd,WM_UPDATEUISTATE,MAKEWPARAM(UIS_CLEAR,UISF_HIDEACCEL),0);
+        return 0;
     case WM_ERASEBKGND:
         return 1;
     case WM_SHOW_EXISTING_ISLAND:
@@ -1036,7 +1046,7 @@ LRESULT CALLBACK WndProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
             GetCursorPos(&p);
         }
         SetForegroundWindow(hwnd);
-        SendMessageW(hwnd,WM_CHANGEUISTATE,MAKEWPARAM(UIS_CLEAR,UISF_HIDEACCEL),0);
+        SendMessageW(hwnd,WM_UPDATEUISTATE,MAKEWPARAM(UIS_CLEAR,UISF_HIDEACCEL),0);
         g_contextOpen=true;
         int cmd=TrackPopupMenu(m,TPM_RETURNCMD|TPM_RIGHTBUTTON,p.x,p.y,0,hwnd,nullptr);
         g_contextOpen=false;
