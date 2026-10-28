@@ -14,7 +14,7 @@
 #pragma comment(lib, "gdi32.lib")
 #pragma comment(lib, "advapi32.lib")
 
-// X1 AI Island v1.1.4
+// X1 AI Island v1.1.5
 // Native Win32 overlay. NVIDIA telemetry is queried by dynamically loading
 // nvml.dll from the installed NVIDIA driver: no CUDA SDK/NVML headers needed.
 // UI rendering remains ordinary Win32/GDI and does not intentionally create
@@ -228,6 +228,7 @@ HWND g_hwnd{};
 HANDLE g_singleInstanceMutex{};
 HFONT g_font{}, g_metricsFont{}, g_smallFont{};
 HBITMAP g_nvidiaLogo{};
+std::array<HBITMAP,16> g_logoGlow{};
 HBRUSH g_backgroundBrush{};
 HDC g_logoDc{};
 HGDIOBJ g_logoOldBitmap{};
@@ -649,13 +650,73 @@ COLORREF animatedBorderColor(LoadLevel level,ULONGLONG now) {
     return pulseColor(level,phase);
 }
 
+void drawNeonBorder(HDC dc,const RECT& rc,LoadLevel level,ULONGLONG now) {
+    COLORREF accent=animatedBorderColor(level,now);
+    // Keep the phosphor halo inside the rounded window region. Each
+    // one-pixel contour is preblended against the Island's dark background.
+    const double halo[]={0.72,0.38,0.19,0.08};
+    HGDIOBJ oldPen=SelectObject(dc,GetStockObject(DC_PEN));
+    HGDIOBJ oldBrush=SelectObject(dc,GetStockObject(NULL_BRUSH));
+    COLORREF oldColor=GetDCPenColor(dc);
+    for(int i=3;i>=0;--i) {
+        double strength=halo[i];
+        SetDCPenColor(dc,RGB(
+            channel(18.0+(GetRValue(accent)-18.0)*strength),
+            channel(18.0+(GetGValue(accent)-18.0)*strength),
+            channel(20.0+(GetBValue(accent)-20.0)*strength)));
+        int inset=i+2;
+        int radius=24-2*inset;
+        RoundRect(dc,inset,inset,rc.right-inset,rc.bottom-inset,radius,radius);
+    }
+    // A lightly whitened core reads as emitted light rather than a flat line.
+    const double white=0.24;
+    SetDCPenColor(dc,RGB(
+        channel(GetRValue(accent)+(255.0-GetRValue(accent))*white),
+        channel(GetGValue(accent)+(255.0-GetGValue(accent))*white),
+        channel(GetBValue(accent)+(255.0-GetBValue(accent))*white)));
+    RoundRect(dc,1,1,rc.right-1,rc.bottom-1,22,22);
+    SetDCPenColor(dc,oldColor);
+    SelectObject(dc,oldBrush);
+    SelectObject(dc,oldPen);
+}
+
 COLORREF gpuTextColor(const Stats& s,ULONGLONG now) {
     if(!s.utilOk) return RGB(110,110,116);
     LoadLevel level=levelForPercent((std::min)(s.gpu,100U));
-    // Keep the normal state visually steady; only warning and critical GPU
-    // load levels animate.
-    if(level==LoadLevel::Green) return NVIDIA_GREEN;
+
     return animatedBorderColor(level,now);
+}
+
+void drawGpuName(HDC dc,const wchar_t* text,const RECT& bounds,const Stats& s,ULONGLONG now) {
+    const UINT format=DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS;
+    COLORREF accent=gpuTextColor(s,now);
+    COLORREF oldColor=GetTextColor(dc);
+    if(s.utilOk) {
+        // A small two-pixel halo keeps the compact label legible without
+        // spreading into the adjacent logo or telemetry.
+        const POINT directions[]={{-1,-1},{0,-1},{1,-1},{-1,0},{1,0},{-1,1},{0,1},{1,1}};
+        for(int radius=2;radius>=1;--radius) {
+            double strength=radius==2 ? 0.10 : 0.28;
+            SetTextColor(dc,RGB(
+                channel(18.0+(GetRValue(accent)-18.0)*strength),
+                channel(18.0+(GetGValue(accent)-18.0)*strength),
+                channel(20.0+(GetBValue(accent)-20.0)*strength)));
+            for(const auto& direction:directions) {
+                RECT halo=bounds;
+                OffsetRect(&halo,direction.x*radius,direction.y*radius);
+                DrawTextW(dc,text,-1,&halo,format);
+            }
+        }
+        const double white=0.24;
+        accent=RGB(
+            channel(GetRValue(accent)+(255.0-GetRValue(accent))*white),
+            channel(GetGValue(accent)+(255.0-GetGValue(accent))*white),
+            channel(GetBValue(accent)+(255.0-GetBValue(accent))*white));
+    }
+    SetTextColor(dc,accent);
+    RECT core=bounds;
+    DrawTextW(dc,text,-1,&core,format);
+    SetTextColor(dc,oldColor);
 }
 
 void updateStats() {
@@ -797,14 +858,67 @@ void showFanModeMenu(HWND hwnd) {
     if(cmd>=200 && cmd<=202) requestFanMode(hwnd,static_cast<DWORD>(cmd-200));
 }
 
-void drawNvidiaLogo(HDC dc,int x,int y) {
+void drawNvidiaLogo(HDC dc,int x,int y,ULONGLONG now) {
     if(!g_nvidiaLogo) return;
     if(!g_logoDc) {
         g_logoDc=CreateCompatibleDC(dc);
         if(!g_logoDc) return;
         g_logoOldBitmap=SelectObject(g_logoDc,g_nvidiaLogo);
+        // Build the silhouette blur once; animation frames only blit the cache.
+        std::array<COLORREF,32*22> pixels{};
+        for(int py=0;py<22;++py)
+            for(int px=0;px<32;++px)
+                pixels[py*32+px]=GetPixel(g_logoDc,px,py);
+        std::array<double,38*28> mask{};
+        for(int py=0;py<28;++py) {
+            for(int px=0;px<38;++px) {
+                double sum=0.0,weights=0.0;
+                for(int dy=-3;dy<=3;++dy) {
+                    for(int dx=-3;dx<=3;++dx) {
+                        double weight=std::exp(-(dx*dx+dy*dy)/3.92);
+                        weights+=weight;
+                        int sx=px-3+dx,sy=py-3+dy;
+                        if(sx>=0 && sx<32 && sy>=0 && sy<22) {
+                            COLORREF sample=pixels[sy*32+sx];
+                            sum+=weight*(std::max)(0.0,
+                                (GetGValue(sample)-GetRValue(sample))/66.0);
+                        }
+                    }
+                }
+                mask[py*38+px]=sum/weights;
+            }
+        }
+        for(size_t frame=0;frame<g_logoGlow.size();++frame) {
+            g_logoGlow[frame]=CreateCompatibleBitmap(dc,38,28);
+            if(!g_logoGlow[frame]) continue;
+            SelectObject(g_logoDc,g_logoGlow[frame]);
+            double brightness=0.25+0.75*frame/(g_logoGlow.size()-1);
+            for(int py=0;py<28;++py) {
+                for(int px=0;px<38;++px) {
+                    double glow=brightness*mask[py*38+px];
+                    COLORREF original=RGB(18,18,20);
+                    if(px>=3 && px<35 && py>=3 && py<25)
+                        original=pixels[(py-3)*32+px-3];
+                    // Keep the green artwork intact; only the surrounding
+                    // dark pixels receive the fixed, near-white phosphor tint.
+                    COLORREF color=GetGValue(original)>GetRValue(original)+12
+                        ? original : RGB(channel(18.0+220.0*glow),
+                                         channel(18.0+237.0*glow),
+                                         channel(20.0+213.0*glow));
+                    SetPixelV(g_logoDc,px,py,color);
+                }
+            }
+        }
     }
-    BitBlt(dc,x,y,32,22,g_logoDc,0,0,SRCCOPY);
+    double breath=0.5+0.5*std::sin(6.283185307179586*(now%2800)/2800.0);
+    size_t frame=static_cast<size_t>(breath*(g_logoGlow.size()-1)+0.5);
+    if(g_logoGlow[frame]) {
+        SelectObject(g_logoDc,g_logoGlow[frame]);
+        BitBlt(dc,x-3,y-3,38,28,g_logoDc,0,0,SRCCOPY);
+    } else {
+        SelectObject(g_logoDc,g_nvidiaLogo);
+        BitBlt(dc,x,y,32,22,g_logoDc,0,0,SRCCOPY);
+    }
 }
 
 void paint(HWND hwnd) {
@@ -826,24 +940,17 @@ void paint(HWND hwnd) {
     const auto& decision = g_cachedLoadDecision;
     ULONGLONG now=GetTickCount64();
 
-    HGDIOBJ oldPen=SelectObject(dc,GetStockObject(DC_PEN));
-    COLORREF oldPenColor=SetDCPenColor(dc,animatedBorderColor(decision.level,now));
-    HGDIOBJ oldBrush=SelectObject(dc,GetStockObject(NULL_BRUSH));
-    RoundRect(dc,1,1,rc.right-1,rc.bottom-1,24,24);
-    SelectObject(dc,oldBrush); SelectObject(dc,oldPen);
-    SetDCPenColor(dc,oldPenColor);
+    drawNeonBorder(dc,rc,decision.level,now);
 
     SetBkMode(dc,TRANSPARENT);
     HGDIOBJ oldFont=GetCurrentObject(dc,OBJ_FONT);
     if(g_font) SelectObject(dc,g_font);
 
-    drawNvidiaLogo(dc,10,12);
+    drawNvidiaLogo(dc,10,12,now);
     // The GPU name reflects GPU utilization only. The border continues to
     // reflect the higher pressure of GPU utilization and VRAM fill.
-    SetTextColor(dc,gpuTextColor(g_stats,now));
     RECT nameLine={47,4,121,42};
-    DrawTextW(dc,g_nvml.deviceLabel,-1,&nameLine,
-        DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+    drawGpuName(dc,g_nvml.deviceLabel,nameLine,g_stats,now);
 
     SetTextColor(dc,RGB(242,242,245));
 
@@ -1104,6 +1211,7 @@ void cleanupApp() {
         if(g_logoOldBitmap) SelectObject(g_logoDc,g_logoOldBitmap);
         DeleteDC(g_logoDc);
     }
+    for(HBITMAP frame:g_logoGlow) if(frame) DeleteObject(frame);
     if(g_nvidiaLogo) DeleteObject(g_nvidiaLogo);
     if(g_backgroundBrush) DeleteObject(g_backgroundBrush);
     if(g_singleInstanceMutex) CloseHandle(g_singleInstanceMutex);
@@ -1113,6 +1221,7 @@ void cleanupApp() {
     g_metricsFont=nullptr;
     g_smallFont=nullptr;
     g_nvidiaLogo=nullptr;
+    g_logoGlow.fill(nullptr);
     g_backgroundBrush=nullptr;
     g_singleInstanceMutex=nullptr;
 }

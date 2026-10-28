@@ -1,4 +1,4 @@
-# X1 AI Island v1.1.4
+# X1 AI Island v1.1.5
 
 A tiny native Windows overlay for Lenovo ThinkPad AI workstations with an
 NVIDIA dGPU. The Island detects and displays the NVIDIA model reported by NVML
@@ -45,7 +45,7 @@ Cool or Aggressive with the keyboard.
 
 ![Fan Control menu](docs/screenshots/x1-ai-island-fan-control.png)
 
-## What v1.1.4 shows
+## What v1.1.5 shows
 
 - NVIDIA GPU utilization
 - Dedicated VRAM used / total
@@ -55,13 +55,22 @@ Cool or Aggressive with the keyboard.
 - Compact fan reading `F`: the maximum of Fan 1 and Fan 2 RPM, or `F --` when unavailable
 - Expanded view retains separate Fan 1 and Fan 2 RPM through `X1FanService`
 - `F` is not a GPU-fan identification; the EC channels have no verified CPU/GPU mapping
-- A thin rounded status border driven by the higher of VRAM usage or dGPU load:
+- A rounded neon status border with a bright core and a four-step inward phosphor
+  halo, inspired by TMOG's glowing graphs. It uses stock GDI pens without extra
+  rendering dependencies or changing the window size, opacity, or text colors.
+  The border is driven by the higher of VRAM usage or dGPU load:
   - NVIDIA-green breathing pulse below 50%
   - yellow-dominant RGB pulse from 50% through 79%
   - red-biased RGB breathing pulse from 80% upward
 - GPU wins ties when GPU load and VRAM fill are equal
-- The `RTX 3080` text is fixed NVIDIA green below 50% GPU load, then uses the yellow/red warning animations based only on GPU load
-- Embedded NVIDIA logo image
+- The GPU name (for example `RTX 3080`) has a bright phosphor core and a subtle
+  two-pixel neon halo. It breathes green below 50% GPU load, yellow from 50%
+  through 79%, and red from 80%, based only on GPU load. When utilization is
+  unavailable, the name stays gray without glow.
+- Embedded NVIDIA logo with a near-white, lightly green-tinted phosphor halo
+  following its silhouette, not the image rectangle. Its brightness breathes
+  over 2.8 seconds without changing hue or responding to load. Sixteen GDI
+  brightness frames are cached once; the original green artwork stays intact.
 
 It deliberately queries NVIDIA telemetry through `nvml.dll` instead of treating Windows "GPU 0/GPU 1" as a stable identity. It prefers a device whose NVIDIA name contains `RTX 3080`, otherwise it uses the first NVIDIA device.
 
@@ -161,6 +170,11 @@ Recommended:
 Run `nvidia-smi` beside the Island and compare GPU utilization, VRAM, temperature, and power.
 
 ## Version
+
+Version **1.1.5** adds neon phosphor rendering to the rounded status border
+and GPU name, with load-driven breathing colors. The NVIDIA logo retains its
+original green artwork with a fixed-hue, near-white halo that breathes over
+2.8 seconds. Logo glow frames are cached to avoid per-frame blur work.
 
 Version **1.1.4** keeps menu mnemonic underlines visible for both right-click
 and Ctrl+Alt+I invocation, including Fan Control menus. This is an application-local
