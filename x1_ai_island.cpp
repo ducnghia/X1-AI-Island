@@ -14,7 +14,7 @@
 #pragma comment(lib, "gdi32.lib")
 #pragma comment(lib, "advapi32.lib")
 
-// X1 AI Island v1.1.5
+// X1 AI Island v1.1.6
 // Native Win32 overlay. NVIDIA telemetry is queried by dynamically loading
 // nvml.dll from the installed NVIDIA driver: no CUDA SDK/NVML headers needed.
 // UI rendering remains ordinary Win32/GDI and does not intentionally create
@@ -622,32 +622,38 @@ BYTE channel(double value) {
     return static_cast<BYTE>((std::max)(0.0,(std::min)(255.0,value)));
 }
 
-COLORREF pulseColor(LoadLevel level,double phase) {
-    double rWave=(std::sin)(phase)+1.0;
-    double gWave=(std::sin)(phase+0.55)+1.0;
-    double bWave=(std::sin)(phase+1.10)+1.0;
-    rWave*=0.5; gWave*=0.5; bWave*=0.5;
+constexpr size_t PULSE_LUT_SIZE=360;
+using PulseLut=std::array<std::array<COLORREF,PULSE_LUT_SIZE>,3>;
 
-    if(level==LoadLevel::Green) {
-        // NVIDIA-green breathing: hue remains green while brightness rises
-        // and falls gently.
-        double breath=0.45+0.55*gWave;
-        return RGB(channel(119.0*breath),channel(185.0*breath),channel(1.0+4.0*bWave));
-    }
-    if(level==LoadLevel::Yellow) {
-        // Yellow-dominant RGB pulse: red and green breathe with a small
-        // blue phase offset, while the overall hue remains yellow.
-        return RGB(channel(205.0+50.0*rWave),channel(145.0+100.0*gWave),channel(4.0+24.0*bWave));
-    }
-    // Red-biased RGB breathing: a strong red channel with subtle green/blue
-    // phase shifts creates the red-shifted accent-line effect.
-    return RGB(channel(170.0+85.0*rWave),channel(5.0+42.0*gWave),channel(5.0+30.0*bWave));
+const PulseLut& pulseLut() {
+    static const PulseLut lut=[] {
+        PulseLut result{};
+        for(size_t i=0;i<PULSE_LUT_SIZE;++i) {
+            double phase=6.283185307179586*static_cast<double>(i)/PULSE_LUT_SIZE;
+            double rWave=((std::sin)(phase)+1.0)*0.5;
+            double gWave=((std::sin)(phase+0.55)+1.0)*0.5;
+            double bWave=((std::sin)(phase+1.10)+1.0)*0.5;
+            double breath=0.45+0.55*gWave;
+            result[0][i]=RGB(channel(119.0*breath),channel(185.0*breath),channel(1.0+4.0*bWave));
+            result[1][i]=RGB(channel(205.0+50.0*rWave),channel(145.0+100.0*gWave),channel(4.0+24.0*bWave));
+            result[2][i]=RGB(channel(170.0+85.0*rWave),channel(5.0+42.0*gWave),channel(5.0+30.0*bWave));
+        }
+        return result;
+    }();
+    return lut;
+}
+
+size_t loadLevelIndex(LoadLevel level) {
+    if(level==LoadLevel::Yellow) return 1;
+    if(level==LoadLevel::Red) return 2;
+    return 0;
 }
 
 COLORREF animatedBorderColor(LoadLevel level,ULONGLONG now) {
-    double period=level==LoadLevel::Green ? 2400.0 : (level==LoadLevel::Yellow ? 1400.0 : 1050.0);
-    double phase=6.283185307179586*(static_cast<double>(now%static_cast<ULONGLONG>(period))/period);
-    return pulseColor(level,phase);
+    ULONGLONG period=level==LoadLevel::Green ? 2400ULL :
+                     (level==LoadLevel::Yellow ? 1400ULL : 1050ULL);
+    size_t phaseIndex=static_cast<size_t>((now%period)*PULSE_LUT_SIZE/period);
+    return pulseLut()[loadLevelIndex(level)][phaseIndex];
 }
 
 void drawNeonBorder(HDC dc,const RECT& rc,LoadLevel level,ULONGLONG now) {
@@ -910,8 +916,19 @@ void drawNvidiaLogo(HDC dc,int x,int y,ULONGLONG now) {
             }
         }
     }
-    double breath=0.5+0.5*std::sin(6.283185307179586*(now%2800)/2800.0);
-    size_t frame=static_cast<size_t>(breath*(g_logoGlow.size()-1)+0.5);
+    static const std::array<BYTE,PULSE_LUT_SIZE> glowFrameLut=[] {
+        std::array<BYTE,PULSE_LUT_SIZE> result{};
+        for(size_t i=0;i<PULSE_LUT_SIZE;++i) {
+            double phase=6.283185307179586*static_cast<double>(i)/PULSE_LUT_SIZE;
+            double breath=0.5+0.5*(std::sin)(phase);
+            result[i]=static_cast<BYTE>(breath*(g_logoGlow.size()-1)+0.5);
+        }
+        return result;
+    }();
+    constexpr ULONGLONG LOGO_GLOW_PERIOD_MS=2800;
+    size_t phaseIndex=static_cast<size_t>(
+        (now%LOGO_GLOW_PERIOD_MS)*PULSE_LUT_SIZE/LOGO_GLOW_PERIOD_MS);
+    size_t frame=glowFrameLut[phaseIndex];
     if(g_logoGlow[frame]) {
         SelectObject(g_logoDc,g_logoGlow[frame]);
         BitBlt(dc,x-3,y-3,38,28,g_logoDc,0,0,SRCCOPY);
@@ -922,6 +939,14 @@ void drawNvidiaLogo(HDC dc,int x,int y,ULONGLONG now) {
 }
 
 void paint(HWND hwnd) {
+    // Skip rendering entirely when the island is hidden (user or auto-hide).
+    if(g_userHidden || g_hoverHidden) {
+        PAINTSTRUCT ps{};
+        BeginPaint(hwnd,&ps);
+        EndPaint(hwnd,&ps);
+        return;
+    }
+
     PAINTSTRUCT ps{};
     HDC screenDc=BeginPaint(hwnd,&ps);
     RECT rc{}; GetClientRect(hwnd,&rc);

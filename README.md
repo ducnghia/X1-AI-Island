@@ -1,4 +1,4 @@
-# X1 AI Island v1.1.5
+# X1 AI Island v1.1.6
 
 A tiny native Windows overlay for Lenovo ThinkPad AI workstations with an
 NVIDIA dGPU. The Island detects and displays the NVIDIA model reported by NVML
@@ -45,7 +45,7 @@ Cool or Aggressive with the keyboard.
 
 ![Fan Control menu](docs/screenshots/x1-ai-island-fan-control.png)
 
-## What v1.1.5 shows
+## What v1.1.6 shows
 
 - NVIDIA GPU utilization
 - Dedicated VRAM used / total
@@ -170,6 +170,10 @@ Recommended:
 Run `nvidia-smi` beside the Island and compare GPU utilization, VRAM, temperature, and power.
 
 ## Version
+
+Version **1.1.6** caches pulse colors and logo glow frame selection in lookup
+tables, avoiding per-frame sine calculations after initialization. Hidden-window
+paint requests are validated without rendering.
 
 Version **1.1.5** adds neon phosphor rendering to the rounded status border
 and GPU name, with load-driven breathing colors. The NVIDIA logo retains its
