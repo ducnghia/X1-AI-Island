@@ -331,6 +331,8 @@ RECT expandedCell(int width,int row,int column) {
 POINT g_dragStart{};
 bool g_dragging=false;
 bool g_expanded=false;
+ULONGLONG g_expandStarted=0;
+constexpr ULONGLONG EXPAND_DURATION_MS=640;
 bool g_trackingMouse=false;
 bool g_hoverConsumed=false;
 bool g_contextOpen=false;
@@ -974,7 +976,7 @@ void paint(HWND hwnd) {
     drawNvidiaLogo(dc,10,12,now);
     // The GPU name reflects GPU utilization only. The border continues to
     // reflect the higher pressure of GPU utilization and VRAM fill.
-    RECT nameLine={47,4,121,42};
+    RECT nameLine={47,4,g_expanded ? width-16 : 121,42};
     drawGpuName(dc,g_nvml.deviceLabel,nameLine,g_stats,now);
 
     SetTextColor(dc,RGB(242,242,245));
@@ -993,6 +995,13 @@ void paint(HWND hwnd) {
     int remainder=extra%gapCount;
     int x=left;
     int drawn=0;
+    float progress=g_expanded ? (std::min)(1.0f,
+        static_cast<float>(now-g_expandStarted)/EXPAND_DURATION_MS) : 0.0f;
+    float travel=progress*progress*(3.0f-2.0f*progress);
+    bool moving=g_expanded && progress<1.0f;
+    // Compact order differs from the detail grid; fan summary follows the faster fan.
+    const int destinations[]={0,3,5,1,2,6,
+        g_fans.fan1>=g_fans.fan2 ? 7 : 8};
     for(size_t i=0;i<parts.size();++i) {
         if(parts[i].empty()) continue;
         if(i==5 && g_fans.mode==X1_FAN_MODE_COOL) {
@@ -1004,7 +1013,29 @@ void paint(HWND hwnd) {
             SetTextColor(dc,RGB(242,242,245));
         }
         int y=(46-sizes[i].cy)/2;
-        TextOutW(dc,x,y,parts[i].c_str(),static_cast<int>(parts[i].size()));
+        if(!g_expanded || moving) {
+            int drawX=x,drawY=y;
+            if(moving) {
+                int index=destinations[i];
+                RECT target=expandedCell(width,index/3,(index%3)*2+1);
+                int targetX=target.right-sizes[i].cx;
+                int targetY=(target.top+target.bottom-sizes[i].cy)/2;
+                drawX+=static_cast<int>((targetX-x)*travel);
+                drawY+=static_cast<int>((targetY-y)*travel);
+                // Dip to muted gray mid-flight, then recover to the detail text color.
+                float fade=4.0f*progress*(1.0f-progress);
+                COLORREF source=GetTextColor(dc);
+                float settle=travel;
+                int red=static_cast<int>(GetRValue(source)*(1.0f-settle)+242*settle);
+                int green=static_cast<int>(GetGValue(source)*(1.0f-settle)+242*settle);
+                int blue=static_cast<int>(GetBValue(source)*(1.0f-settle)+245*settle);
+                SetTextColor(dc,RGB(
+                    static_cast<int>(red+(90-red)*fade),
+                    static_cast<int>(green+(94-green)*fade),
+                    static_cast<int>(blue+(100-blue)*fade)));
+            }
+            TextOutW(dc,drawX,drawY,parts[i].c_str(),static_cast<int>(parts[i].size()));
+        }
         drawn++;
         if(drawn<activeSegments)
             x+=sizes[i].cx+gap+(drawn<=remainder?1:0);
@@ -1022,8 +1053,15 @@ void paint(HWND hwnd) {
                     DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
                 if(g_metricsFont) SelectObject(dc,g_metricsFont);
                 SetTextColor(dc,RGB(242,242,245));
-                DrawTextW(dc,g_expandedDisplay.values[index].c_str(),-1,&value,
-                    DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+                bool inFlight=false;
+                if(moving) {
+                    for(size_t segment=0;segment<parts.size();++segment)
+                        if(!parts[segment].empty() && destinations[segment]==index)
+                            inFlight=true;
+                }
+                if(!inFlight)
+                    DrawTextW(dc,g_expandedDisplay.values[index].c_str(),-1,&value,
+                        DT_RIGHT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
             }
         }
     }
@@ -1113,7 +1151,7 @@ LRESULT CALLBACK WndProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         if(wp==CONTEXT_HOTKEY_ID) PostMessageW(hwnd,WM_RBUTTONUP,0,1);
         return 0;
     case WM_LBUTTONDBLCLK:
-        g_expanded=!g_expanded; setWindowSize(); ensureTopmostVisible(hwnd); InvalidateRect(hwnd,nullptr,FALSE); return 0;
+        g_expanded=!g_expanded; g_expandStarted=GetTickCount64(); setWindowSize(); ensureTopmostVisible(hwnd); InvalidateRect(hwnd,nullptr,FALSE); return 0;
     case WM_LBUTTONDOWN:
         cancelHover(hwnd);
         g_dragging=true; SetCapture(hwnd);
@@ -1183,7 +1221,7 @@ LRESULT CALLBACK WndProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         int cmd=TrackPopupMenu(m,TPM_RETURNCMD|TPM_RIGHTBUTTON,p.x,p.y,0,hwnd,nullptr);
         g_contextOpen=false;
         DestroyMenu(m);
-        if(cmd==1){g_expanded=!g_expanded;setWindowSize();ensureTopmostVisible(hwnd);}
+        if(cmd==1){g_expanded=!g_expanded;g_expandStarted=GetTickCount64();setWindowSize();ensureTopmostVisible(hwnd);}
         if(cmd==4) { resetToTopCenter(hwnd); ensureTopmostVisible(hwnd); }
         if(cmd==6) setAutoHideOnHover(hwnd,!g_autoHideOnHover);
         if(cmd>=200 && cmd<=202) {
