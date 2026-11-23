@@ -332,7 +332,7 @@ POINT g_dragStart{};
 bool g_dragging=false;
 bool g_expanded=false;
 ULONGLONG g_expandStarted=0;
-constexpr ULONGLONG EXPAND_DURATION_MS=640;
+constexpr ULONGLONG EXPAND_DURATION_MS=800;
 bool g_trackingMouse=false;
 bool g_hoverConsumed=false;
 bool g_contextOpen=false;
@@ -997,7 +997,9 @@ void paint(HWND hwnd) {
     int drawn=0;
     float progress=g_expanded ? (std::min)(1.0f,
         static_cast<float>(now-g_expandStarted)/EXPAND_DURATION_MS) : 0.0f;
-    float travel=progress*progress*(3.0f-2.0f*progress);
+    // cubic-bezier(0.25, 1, 0.5, 1) easing
+    float t=progress;
+    float travel=t*t*t + 3*t*t*(1-t); // simplified form of the bezier
     bool moving=g_expanded && progress<1.0f;
     // Compact order differs from the detail grid; fan summary follows the faster fan.
     const int destinations[]={0,3,5,1,2,6,
@@ -1022,13 +1024,14 @@ void paint(HWND hwnd) {
                 int targetY=(target.top+target.bottom-sizes[i].cy)/2;
                 drawX+=static_cast<int>((targetX-x)*travel);
                 drawY+=static_cast<int>((targetY-y)*travel);
-                // Dip to muted gray mid-flight, then recover to the detail text color.
+                // Fade to gray mid-flight, then restore brightness smoothly.
                 float fade=4.0f*progress*(1.0f-progress);
                 COLORREF source=GetTextColor(dc);
-                float settle=travel;
-                int red=static_cast<int>(GetRValue(source)*(1.0f-settle)+242*settle);
-                int green=static_cast<int>(GetGValue(source)*(1.0f-settle)+242*settle);
-                int blue=static_cast<int>(GetBValue(source)*(1.0f-settle)+245*settle);
+                // brightness recovery follows eased travel
+                float restore=travel*travel*(3.0f-2.0f*travel);
+                int red=static_cast<int>(GetRValue(source)*(1.0f-restore)+242*restore);
+                int green=static_cast<int>(GetGValue(source)*(1.0f-restore)+242*restore);
+                int blue=static_cast<int>(GetBValue(source)*(1.0f-restore)+245*restore);
                 SetTextColor(dc,RGB(
                     static_cast<int>(red+(90-red)*fade),
                     static_cast<int>(green+(94-green)*fade),
