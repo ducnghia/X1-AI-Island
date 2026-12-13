@@ -33,15 +33,15 @@ information and Exit.
 While the menu is open, press an underlined letter: `E` to expand/collapse,
 `R` to reset position, `A` to toggle auto-hide, `F` to open Fan Control,
 `H` to hide the Island, `S` to open shortcut choices, `B` for About, or `X` to exit.
-In either Fan Control menu, press `B` for BIOS Auto, `C` for Cool, or `A` for
-Aggressive. These menu access keys do not change the global shortcuts.
+In the Fan Control menu, press `B` for BIOS Auto, `C` for Cool, `A` for
+Aggressive, or `O` for OFF → 60°C. These menu access keys do not change the global shortcuts.
 
 ![Context menu](docs/screenshots/x1-ai-island-context-menu.png)
 
 ### Fan Control
 
 Press `Ctrl+Shift+F`, or open the Fan Control submenu, to select BIOS Auto,
-Cool or Aggressive with the keyboard.
+Cool, Aggressive, or OFF → 60°C with the keyboard.
 
 ![Fan Control menu](docs/screenshots/x1-ai-island-fan-control.png)
 
@@ -89,6 +89,8 @@ through the open-source PawnIO driver and publishes telemetry to the Island.
 - It always starts in **BIOS Auto**, the default and safest mode.
 - **Cool** starts both fans earlier.
 - **Aggressive** starts both fans earlier and at higher EC levels.
+- **OFF → 60°C** keeps fans off until temperature reaches 60°C, then follows a
+  custom curve.
 - At high temperature, custom modes return control to BIOS.
 - Stop, shutdown, and normal service exit also return control to BIOS.
 - Closing the Island requests **BIOS Auto** immediately. The independent
@@ -102,12 +104,12 @@ Install PawnIO 2.2.0 first, build the project, then run
 `uninstall_fan_service.bat` to remove only X1FanService.
 
 Run `X1FanService.exe` normally, or use the **Fan Control** submenu in the
-Island's right-click menu, to choose BIOS Auto, Cool, or Aggressive directly.
+Island's right-click menu, to choose BIOS Auto, Cool, Aggressive, or OFF → 60°C.
 
 Press **Ctrl+Shift+F** to open the Fan Control submenu directly, then use the
 arrow keys and Enter. Compact mode stays unchanged in BIOS Auto, shows a fixed
-NVIDIA-green `COOL` badge in Cool mode, and shows an animated yellow/red
-`AGGR` badge in Aggressive mode.
+NVIDIA-green `COOL` badge in Cool mode, shows an animated yellow/red
+`AGGR` badge in Aggressive mode, shows `OFF 60` in OFF → 60°C mode.
 
 ## Fan Control safety
 

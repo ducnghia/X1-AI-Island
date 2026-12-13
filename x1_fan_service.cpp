@@ -18,6 +18,7 @@ constexpr BYTE OBF = 0x01, IBF = 0x02, CMD_READ = 0x80, CMD_WRITE = 0x81;
 constexpr BYTE REG_FAN_SELECT = 0x31, REG_FAN_LO = 0x84, REG_FAN_HI = 0x85;
 constexpr BYTE REG_FAN_CTRL = 0x2f, REG_TEMP0 = 0x78, REG_TEMP1 = 0xc0;
 constexpr BYTE FAN_BIOS = 0x80;
+constexpr BYTE FAN_OFF = 0x00;
 
 SERVICE_STATUS_HANDLE g_statusHandle{};
 SERVICE_STATUS g_serviceStatus{};
@@ -195,20 +196,40 @@ public:
         EcLock lock(mutex_);
         if(!lock) return false;
         bool ok=true;
-        for(BYTE fan=0;fan<2 && ok;fan++) {
+        for(BYTE fan=0;fan<2;fan++) {
             BYTE verify=0;
-            ok=writeRegister(REG_FAN_SELECT,fan) && writeRegister(REG_FAN_CTRL,level) &&
-               readRegister(REG_FAN_CTRL,verify) && (verify&0xc7)==(level&0xc7);
+            const bool fanOk=writeRegister(REG_FAN_SELECT,fan) && writeRegister(REG_FAN_CTRL,level) &&
+                readRegister(REG_FAN_CTRL,verify) && (verify&0xc7)==(level&0xc7);
+            ok=ok && fanOk;
+            if(!fanOk && level!=FAN_BIOS) break;
         }
-        writeRegister(REG_FAN_SELECT,0);
-        return ok;
+        return writeRegister(REG_FAN_SELECT,0) && ok;
     }
+
 };
 
 BYTE curveLevel(DWORD mode,LONG temp,BYTE current,bool sameMode) {
     const LONG* thresholds=nullptr;
     static const LONG cool[]={45,52,59,66,74};
     static const LONG aggressive[]={38,45,52,59,68};
+    static const LONG off60[]={60,65,70,75,80};
+    if(mode==X1_FAN_MODE_OFF_60C) {
+        thresholds=off60;
+        const BYTE levels[]={FAN_OFF,3,5,7,FAN_BIOS};
+        int desired=0;
+        while(desired<4 && temp>=thresholds[desired]) desired++;
+        BYTE target=levels[desired];
+
+        // Three-degree hysteresis prevents level hunting while cooling down.
+        if(sameMode && current!=FAN_BIOS) {
+            int currentIndex=0;
+            while(currentIndex<4 && levels[currentIndex]!=current) currentIndex++;
+            if(desired<currentIndex && temp>=thresholds[currentIndex-1]-3) return current;
+        } else if(sameMode && target!=FAN_BIOS && temp>=thresholds[3]-5) {
+            return FAN_BIOS;
+        }
+        return target;
+    }
     thresholds=mode==X1_FAN_MODE_AGGRESSIVE ? aggressive : cool;
     const BYTE levels[]={2,3,5,7,FAN_BIOS};
     int desired=0;
@@ -277,11 +298,15 @@ void runWorker() {
     unsigned consecutiveFailures=0;
     DWORD activeMode=initialBios ? X1_FAN_MODE_BIOS_AUTO : 0xffffffff;
     BYTE appliedLevel=initialBios ? FAN_BIOS : 0xff;
+    bool biosHandoffPending=!initialBios;
+    ULONGLONG telemetryLostSince=0;
+    constexpr ULONGLONG telemetryGraceMs=1000;
     DWORD requested=X1_FAN_MODE_BIOS_AUTO;
     HANDLE waits[]={g_stopEvent,g_commandEvent};
     for(;;) {
         DWORD f1=0,f2=0;
-        if(ec.sample(f1,f2)) {
+        const bool sampleOk=ec.sample(f1,f2);
+        if(sampleOk) {
             consecutiveFailures=0;
             publish(X1_FAN_OK,f1,f2);
         } else if(++consecutiveFailures>=3) {
@@ -292,29 +317,49 @@ void runWorker() {
 
         requested=static_cast<DWORD>(
             InterlockedCompareExchange(&g_shared->requestedMode,0,0));
-        if(requested>X1_FAN_MODE_AGGRESSIVE) requested=X1_FAN_MODE_BIOS_AUTO;
+        if(requested>X1_FAN_MODE_OFF_60C) requested=X1_FAN_MODE_BIOS_AUTO;
         LONG hottest=-1;
-        bool modeOk=true;
-        if(requested==X1_FAN_MODE_BIOS_AUTO) {
-            if(activeMode!=requested || appliedLevel!=FAN_BIOS)
-                modeOk=ec.setFanLevel(FAN_BIOS);
-            if(modeOk) { activeMode=requested; appliedLevel=FAN_BIOS; }
-        } else if(ec.readHottestTemp(hottest)) {
-            BYTE target=curveLevel(requested,hottest,
-                appliedLevel,activeMode==requested);
-            if(activeMode!=requested || target!=appliedLevel)
-                modeOk=ec.setFanLevel(target);
-            if(modeOk) { activeMode=requested; appliedLevel=target; }
+        if(biosHandoffPending || requested==X1_FAN_MODE_BIOS_AUTO) telemetryLostSince=0;
+        if(!biosHandoffPending && requested!=X1_FAN_MODE_BIOS_AUTO) {
+            const bool telemetryOk=sampleOk && ec.readHottestTemp(hottest);
+            bool needsHandoff=false;
+            if(telemetryOk) {
+                telemetryLostSince=0;
+                bool modeOk=true;
+                const BYTE target=curveLevel(requested,hottest,appliedLevel,activeMode==requested);
+                if(activeMode!=requested || target!=appliedLevel)
+                    modeOk=ec.setFanLevel(target);
+                if(modeOk) { activeMode=requested; appliedLevel=target; }
+                // A failed write may have changed only one fan; do not wait.
+                needsHandoff=!modeOk;
+            } else {
+                const ULONGLONG now=GetTickCount64();
+                if(!telemetryLostSince) telemetryLostSince=now;
+                needsHandoff=now-telemetryLostSince>=telemetryGraceMs;
+            }
+            if(needsHandoff) {
+                InterlockedCompareExchange(&g_shared->requestedMode,X1_FAN_MODE_BIOS_AUTO,requested);
+                telemetryLostSince=0;
+                biosHandoffPending=true;
+            }
+        }
+        if(biosHandoffPending || (requested==X1_FAN_MODE_BIOS_AUTO &&
+                                  (activeMode!=requested || appliedLevel!=FAN_BIOS))) {
+            biosHandoffPending=!ec.setFanLevel(FAN_BIOS);
+            activeMode=biosHandoffPending ? 0xffffffff : X1_FAN_MODE_BIOS_AUTO;
+            appliedLevel=biosHandoffPending ? 0xff : FAN_BIOS;
+            if(biosHandoffPending) publish(X1_FAN_EC_UNAVAILABLE,0,0,GetLastError());
         }
         g_shared->activeMode=activeMode;
         g_shared->hottestTempC=hottest;
 
-        DWORD wait=WaitForMultipleObjects(ARRAYSIZE(waits),waits,FALSE,pollInterval(requested));
+        DWORD wait=WaitForMultipleObjects(ARRAYSIZE(waits),waits,FALSE,biosHandoffPending ? 1000 : pollInterval(requested));
         if(wait==WAIT_OBJECT_0) break;
         if(wait!=WAIT_OBJECT_0+1 && wait!=WAIT_TIMEOUT) break;
     }
-    ec.setFanLevel(FAN_BIOS);
-    g_shared->activeMode=X1_FAN_MODE_BIOS_AUTO;
+    const bool restored=ec.setFanLevel(FAN_BIOS);
+    g_shared->activeMode=restored ? X1_FAN_MODE_BIOS_AUTO : 0xffffffff;
+    if(!restored) publish(X1_FAN_EC_UNAVAILABLE,0,0,GetLastError());
 }
 
 void cleanupServiceResources() {

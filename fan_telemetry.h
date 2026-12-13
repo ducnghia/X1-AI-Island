@@ -17,7 +17,8 @@ enum X1FanStatus : DWORD {
 enum X1FanMode : DWORD {
     X1_FAN_MODE_BIOS_AUTO = 0,
     X1_FAN_MODE_COOL = 1,
-    X1_FAN_MODE_AGGRESSIVE = 2
+    X1_FAN_MODE_AGGRESSIVE = 2,
+    X1_FAN_MODE_OFF_60C = 3
 };
 
 struct X1FanTelemetry {

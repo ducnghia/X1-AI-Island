@@ -14,7 +14,7 @@
 #pragma comment(lib, "gdi32.lib")
 #pragma comment(lib, "advapi32.lib")
 
-// X1 AI Island v1.1.6
+// X1 AI Island v1.1.7
 // Native Win32 overlay. NVIDIA telemetry is queried by dynamically loading
 // nvml.dll from the installed NVIDIA driver: no CUDA SDK/NVML headers needed.
 // UI rendering remains ordinary Win32/GDI and does not intentionally create
@@ -197,7 +197,7 @@ struct FanTelemetryReader {
     bool requestMode(DWORD mode) {
         if(!view) update();
         if(!view || view->magic!=X1_FAN_MAGIC || view->version!=X1_FAN_VERSION ||
-           mode>X1_FAN_MODE_AGGRESSIVE) return false;
+           mode>X1_FAN_MODE_OFF_60C) return false;
         InterlockedExchange(&view->requestedMode,static_cast<LONG>(mode));
         if(!commandEvent)
             commandEvent=OpenEventW(EVENT_MODIFY_STATE,FALSE,X1_FAN_COMMAND_EVENT_NAME);
@@ -553,6 +553,7 @@ LoadLevel loadLevel(const Stats& s) {
 const wchar_t* fanModeName(DWORD mode) {
     if(mode==X1_FAN_MODE_COOL) return L"Cool";
     if(mode==X1_FAN_MODE_AGGRESSIVE) return L"Aggressive";
+    if(mode==X1_FAN_MODE_OFF_60C) return L"OFF → 60°C";
     return L"BIOS Auto";
 }
 
@@ -797,6 +798,7 @@ std::array<std::wstring,7> compactSegments() {
     parts[4]=g_stats.watts>=0 ? formatText(L"%.0fW",g_stats.watts) : L"--W";
     if(g_fans.ok && g_fans.mode==X1_FAN_MODE_COOL) parts[5]=L"COOL";
     if(g_fans.ok && g_fans.mode==X1_FAN_MODE_AGGRESSIVE) parts[5]=L"AGGR";
+    if(g_fans.ok && g_fans.mode==X1_FAN_MODE_OFF_60C) parts[5]=L"OFF 60";
     parts[6]=g_fans.ok ? formatText(L"F %lu",(std::max)(g_fans.fan1,g_fans.fan2)) : L"F --";
     return parts;
 }
@@ -852,7 +854,7 @@ void showFanModeMenu(HWND hwnd) {
     AppendMenuW(menu,MF_STRING,200,L"&BIOS Auto (default)");
     AppendMenuW(menu,MF_STRING,201,L"&Cool");
     AppendMenuW(menu,MF_STRING,202,L"&Aggressive");
-    CheckMenuRadioItem(menu,200,202,200+(std::min)(g_fans.mode,DWORD{2}),MF_BYCOMMAND);
+    AppendMenuW(menu,MF_STRING,203,L"&OFF → 60°C");
 
     RECT r{}; GetWindowRect(hwnd,&r);
     POINT p{r.left+(r.right-r.left)/2,r.bottom};
@@ -863,7 +865,7 @@ void showFanModeMenu(HWND hwnd) {
     g_contextOpen=false;
     DestroyMenu(menu);
     PostMessageW(hwnd,WM_NULL,0,0);
-    if(cmd>=200 && cmd<=202) requestFanMode(hwnd,static_cast<DWORD>(cmd-200));
+    if(cmd>=200 && cmd<=203) requestFanMode(hwnd,static_cast<DWORD>(cmd-200));
 }
 
 void drawNvidiaLogo(HDC dc,int x,int y,ULONGLONG now) {
@@ -997,9 +999,9 @@ void paint(HWND hwnd) {
     int drawn=0;
     float progress=g_expanded ? (std::min)(1.0f,
         static_cast<float>(now-g_expandStarted)/EXPAND_DURATION_MS) : 0.0f;
-    // cubic-bezier(0.25, 1, 0.5, 1) easing
+    // Smooth ease-out cubic for natural deceleration
     float t=progress;
-    float travel=t*t*t + 3*t*t*(1-t); // simplified form of the bezier
+    float travel=1.0f-(1.0f-t)*(1.0f-t)*(1.0f-t);
     bool moving=g_expanded && progress<1.0f;
     // Compact order differs from the detail grid; fan summary follows the faster fan.
     const int destinations[]={0,3,5,1,2,6,
@@ -1011,6 +1013,9 @@ void paint(HWND hwnd) {
         } else if(i==5 && g_fans.mode==X1_FAN_MODE_AGGRESSIVE) {
             LoadLevel badgeLevel=decision.level==LoadLevel::Red ? LoadLevel::Red : LoadLevel::Yellow;
             SetTextColor(dc,animatedBorderColor(badgeLevel,now));
+        } else if(i==5 && g_fans.mode==X1_FAN_MODE_OFF_60C) {
+            // OFF_60C uses yellow text (between COOL green and AGGR yellow/red)
+            SetTextColor(dc,RGB(255,255,0));
         } else {
             SetTextColor(dc,RGB(242,242,245));
         }
@@ -1022,20 +1027,18 @@ void paint(HWND hwnd) {
                 RECT target=expandedCell(width,index/3,(index%3)*2+1);
                 int targetX=target.right-sizes[i].cx;
                 int targetY=(target.top+target.bottom-sizes[i].cy)/2;
-                drawX+=static_cast<int>((targetX-x)*travel);
-                drawY+=static_cast<int>((targetY-y)*travel);
-                // Fade to gray mid-flight, then restore brightness smoothly.
-                float fade=4.0f*progress*(1.0f-progress);
+                // Subpixel positioning for smooth motion
+                float subX=x+static_cast<float>((targetX-x)*travel);
+                float subY=y+static_cast<float>((targetY-y)*travel);
+                drawX=static_cast<int>(subX);
+                drawY=static_cast<int>(subY);
+                // Simple alpha fade: dim at midpoint, restore smoothly
+                float alpha=1.0f-0.3f*(4.0f*progress*(1.0f-progress));
                 COLORREF source=GetTextColor(dc);
-                // brightness recovery follows eased travel
-                float restore=travel*travel*(3.0f-2.0f*travel);
-                int red=static_cast<int>(GetRValue(source)*(1.0f-restore)+242*restore);
-                int green=static_cast<int>(GetGValue(source)*(1.0f-restore)+242*restore);
-                int blue=static_cast<int>(GetBValue(source)*(1.0f-restore)+245*restore);
-                SetTextColor(dc,RGB(
-                    static_cast<int>(red+(90-red)*fade),
-                    static_cast<int>(green+(94-green)*fade),
-                    static_cast<int>(blue+(100-blue)*fade)));
+                int red=static_cast<int>(GetRValue(source)*alpha);
+                int green=static_cast<int>(GetGValue(source)*alpha);
+                int blue=static_cast<int>(GetBValue(source)*alpha);
+                SetTextColor(dc,RGB(red,green,blue));
             }
             TextOutW(dc,drawX,drawY,parts[i].c_str(),static_cast<int>(parts[i].size()));
         }
@@ -1045,17 +1048,23 @@ void paint(HWND hwnd) {
     }
 
     if(g_expanded) {
+        // Fade in labels smoothly during animation
+        float labelAlpha=moving ? progress : 1.0f;
         for(int row=0;row<3;++row) {
             for(int pair=0;pair<3;++pair) {
                 int index=row*3+pair;
                 RECT label=expandedCell(width,row,pair*2);
                 RECT value=expandedCell(width,row,pair*2+1);
                 if(g_smallFont) SelectObject(dc,g_smallFont);
-                SetTextColor(dc,RGB(155,160,168));
+                // Labels fade in from gray to full brightness
+                int labelGray=static_cast<int>(155+(90-155)*(1.0f-labelAlpha));
+                SetTextColor(dc,RGB(labelGray,labelGray,labelGray+8));
                 DrawTextW(dc,EXPANDED_LABELS[index],-1,&label,
                     DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
                 if(g_metricsFont) SelectObject(dc,g_metricsFont);
-                SetTextColor(dc,RGB(242,242,245));
+                // Values fade in with labels
+                int valueGray=static_cast<int>(242+(90-242)*(1.0f-labelAlpha));
+                SetTextColor(dc,RGB(valueGray,valueGray,valueGray+3));
                 bool inFlight=false;
                 if(moving) {
                     for(size_t segment=0;segment<parts.size();++segment)
@@ -1190,7 +1199,7 @@ LRESULT CALLBACK WndProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         AppendMenuW(fanModes,MF_STRING,200,L"&BIOS Auto (default)");
         AppendMenuW(fanModes,MF_STRING,201,L"&Cool");
         AppendMenuW(fanModes,MF_STRING,202,L"&Aggressive");
-        CheckMenuRadioItem(fanModes,200,202,200+(std::min)(g_fans.mode,DWORD{2}),MF_BYCOMMAND);
+        AppendMenuW(fanModes,MF_STRING,203,L"&OFF → 60°C");
         std::wstring fanLabel=L"&Fan Control";
         if(g_fans.ok) {
             fanLabel+=L" - ";
@@ -1227,9 +1236,10 @@ LRESULT CALLBACK WndProc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp) {
         if(cmd==1){g_expanded=!g_expanded;g_expandStarted=GetTickCount64();setWindowSize();ensureTopmostVisible(hwnd);}
         if(cmd==4) { resetToTopCenter(hwnd); ensureTopmostVisible(hwnd); }
         if(cmd==6) setAutoHideOnHover(hwnd,!g_autoHideOnHover);
-        if(cmd>=200 && cmd<=202) {
+        if(cmd>=200 && cmd<=203) {
             requestFanMode(hwnd,static_cast<DWORD>(cmd-200));
         }
+
         if(cmd==3)toggleIsland(hwnd);
         if(cmd>=100 && cmd<100+static_cast<int>(ARRAYSIZE(HOTKEYS))) selectHotkey(hwnd,cmd-100);
         if(cmd==5)showAbout(hwnd);
